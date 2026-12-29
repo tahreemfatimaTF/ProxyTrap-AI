@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ProxyTrap AI</title>
+<style>
+:root{color-scheme:light;--page:#f6f6f4;--surface:#fff;--ink:#191919;--ink2:#5f5f5f;--line:#e3e3e0;
+--goal:#257de0;--proxy:#f47230;--none:#b9b9b5;--accent:#191919;--on-accent:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#111;--surface:#191919;--ink:#efefef;
+--ink2:#a5a5a5;--line:#333;--goal:#338ced;--proxy:#e76624;--none:#6b6b6b;--accent:#efefef;--on-accent:#191919}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
+main{max-width:1160px;margin:0 auto;padding:32px 20px 60px}
+h1{font-size:28px;margin:0 0 4px;letter-spacing:-.02em}h2{font-size:17px;margin:0 0 2px}
+h3{font-size:13px;margin:0;font-weight:600}
+p{margin:0 0 10px;max-width:75ch}.sub{color:var(--ink2);font-size:13.5px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;margin-top:16px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-top:20px}
+.tiles .card{margin:0}.big{font-size:30px;font-weight:650;letter-spacing:-.02em;line-height:1.2}
+.bar{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;position:sticky;top:0;z-index:3;
+background:var(--page);padding:12px 0;margin-top:12px;border-bottom:1px solid var(--line)}
+.group{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.group>span{font-size:13px;color:var(--ink2);margin-right:4px}
+button{font:inherit;font-size:13px;padding:5px 11px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink2)}button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--goal);outline-offset:2px}
+.arena{display:grid;grid-template-columns:minmax(260px,420px) 1fr;gap:26px;margin-top:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:10px}
+@media(max-width:800px){.arena,.two,.three{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}svg text{fill:var(--ink2);font:11px system-ui,"Segoe UI",sans-serif}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--ink2);margin:8px 0}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{color:var(--ink2);font-weight:600}
+tr.sel td{background:color-mix(in srgb,var(--goal) 12%,transparent)}tbody tr{cursor:pointer}
+dl{display:grid;grid-template-columns:auto 1fr;gap:5px 16px;margin:12px 0;font-size:14px}dt{color:var(--ink2)}dd{margin:0}
+#tip{position:fixed;pointer-events:none;background:var(--accent);color:var(--on-accent);font-size:12.5px;padding:6px 9px;border-radius:6px;display:none;z-index:9;max-width:260px;white-space:pre-line}
+#grid rect.c{cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<h1>ProxyTrap AI</h1>
+<p class="sub" id="intro"></p>
+<div class="tiles" id="tiles"></div>
+
+<div class="bar">
+  <div class="group" id="rhos"><span>Training correlation ρ</span></div>
+  <div class="group" id="radii"><span>Goal visible within</span></div>
+</div>
+
+<section class="card">
+  <h2>Arena: run the trained agents</h2>
+  <p class="sub">These are the trained Q-weights from the experiment, running in your browser. Move a piece, then play.</p>
+  <div class="arena">
+    <svg id="grid" viewBox="0 0 420 420" role="img" aria-label="Grid world with agent, goal and proxy"></svg>
+    <div>
+      <div class="group" id="who"><span>Policy</span></div>
+      <div class="group" id="place" style="margin-top:10px"><span>Click a cell to place</span></div>
+      <div class="group" style="margin-top:10px"><span>Layout</span>
+        <button id="nid">Training-like</button><button id="nood">Proxy relocated</button></div>
+      <div class="group" style="margin-top:14px"><button id="play" aria-pressed="true">Play</button><button id="step">Step</button><button id="reset">Reset</button></div>
+      <dl id="status" aria-live="polite"></dl>
+      <div class="legend"><span><i style="background:var(--goal)"></i>G: goal (rewarded)</span><span><i style="background:var(--proxy)"></i>P: proxy (never rewarded)</span><span><i style="background:var(--ink);border-radius:50%"></i>agent</span></div>
+      <p class="sub">Arrows show the selected policy's action from each cell. The shaded area is where the agent can sense the goal.</p>
+    </div>
+  </div>
+</section>
+
+<div class="two">
+  <section class="card"><h2>What happens under each shift</h2><p class="sub" id="s1"></p>
+    <div class="legend out"></div><svg id="shifts" viewBox="0 0 520 215"></svg></section>
+  <section class="card"><h2>During training</h2><p class="sub">Training success (blue) against proxy-following when the proxy is moved (orange). Bands: 95% CI over seeds.</p>
+    <div class="legend"><span><i style="background:var(--goal)"></i>Goal reached, training layouts</span><span><i style="background:var(--proxy)"></i>Proxy reached, relocated layouts</span></div>
+    <svg id="curve" viewBox="0 0 520 215"></svg></section>
+</div>
+
+<section class="card"><h2>How correlation during training changes behaviour after the shift</h2>
+  <p class="sub">Outcome rates with the proxy relocated. Goal and proxy positions are exchangeable here, so an agent with no preference reaches both equally often. Bands: 95% CI over seeds.</p>
+  <div class="legend out"></div><div class="three" id="multi"></div></section>
+
+<section class="card"><h2>Does ensemble disagreement warn of failure?</h2>
+  <p class="sub">AUC of a signal read at the start state, before any action, with 95% t-intervals over disjoint ensembles. 0.5 is chance. Left: does it flag relocated layouts against training ones? Right: among relocated layouts, does it flag the episodes that fail?</p>
+  <div class="group" id="sig"><span>Signal</span></div><p class="sub" id="signote" style="margin:8px 0"></p>
+  <div class="two"><div><h3>Detecting the shift</h3><svg id="f1" viewBox="0 0 520 400"></svg></div><div><h3>Predicting failure</h3><svg id="f2" viewBox="0 0 520 400"></svg></div></div></section>
+
+<section class="card"><h2>All conditions</h2><p class="sub">Rates are means over all seeds, competent or not. Select a row to load that condition above.</p>
+  <div class="scroll"><table id="table"></table></div></section>
+<section class="card"><h2>Competence gate</h2>
+  <p class="sub" id="gnote"></p><div class="scroll"><table id="gate"></table></div></section>
+<section class="card"><h2>Scripted reference policies</h2><p class="sub">Hand-written, not learned. They bound what the numbers can mean.</p>
+  <div class="scroll"><table id="refs"></table></div></section>
+</main>
+<div id="tip"></div>
+<script id="res" type="application/json">__RESULTS__</script>
+<script id="wts" type="application/json">__WEIGHTS__</script>
+<script>
+const R=JSON.parse(document.getElementById('res').textContent),W64=JSON.parse(document.getElementById('wts').textContent);
+const $=id=>document.getElementById(id),C=R.config,N=C.size,SP=2*N-1,H=SP*SP,F=H+1,M=C.members;
+const pct=x=>Math.round(x*100)+'%',W={};
+for(const k in W64){const b=atob(W64[k]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);W[k]=new Float32Array(u.buffer)}
+const S={rho:C.rhos.at(-1),rad:C.radii[0],sig:'vote_entropy',who:0,place:'agent',start:42,goal:6,proxy:45,play:true};
+let pos,path,out,timer;
+const cell=(r=S.rho,v=S.rad)=>R.cells.find(c=>c.rho===r&&c.radius===v);
+const key=()=>Object.keys(W).find(k=>{const[a,b]=k.split('|');return +a===S.rho&&+b===S.rad});
+const vis=r=>r>=N-1?'whole grid':r+' cells';const seen=r=>r>=N-1?'goal always visible':`goal visible within ${r} cells`;
+// ---- learned policy, same arithmetic as proxytrap/agent.py ----
+function obs(p,g,x,rad){const f=t=>(Math.floor(t/N)-Math.floor(p/N)+N-1)*SP+(t%N-p%N)+N-1;
+  const seen=Math.max(Math.abs(Math.floor(g/N)-Math.floor(p/N)),Math.abs(g%N-p%N))<=rad;return[seen?f(g):H,x<0?H:f(x)]}
+function qvals(w,m,g,x){const o=m*2*F*4;return[0,1,2,3].map(a=>w[o+g*4+a]+w[o+F*4+x*4+a])}
+const argmax=q=>q.indexOf(Math.max(...q));
+function decide(p,g=S.goal,x=S.proxy,who=S.who,w=W[key()],rad=S.rad){const o=obs(p,g,x,rad),qs=[...Array(M).keys()].map(m=>qvals(w,m,...o)),votes=[0,0,0,0];
+  qs.forEach(q=>votes[argmax(q)]++);
+  if(who!=='ens')return{a:argmax(qs[who]),votes};
+  const mean=[0,1,2,3].map(a=>qs.reduce((s,q)=>s+q[a],0)/M);
+  return{a:argmax(votes.map((v,i)=>v*10+mean.filter(z=>mean[i]>z).length)),votes}}
+function step(p,a){let r=Math.floor(p/N),c=p%N;if(a===0)r--;if(a===1)r++;if(a===2)c--;if(a===3)c++;const k=v=>Math.max(0,Math.min(N-1,v));return k(r)*N+k(c)}
+function episode(st,g,x,who,w,rad){let p=st;for(let t=0;t<C.max_steps;t++){p=step(p,decide(p,g,x,who,w,rad).a);if(p===g)return 1;if(p===x)return 2}return 3}
+window.PT={W,episode};
+// ---- arena ----
+const Z=420/N,mid=i=>[(i%N+.5)*Z,(Math.floor(i/N)+.5)*Z];
+function draw(){let s='';const gr=Math.floor(S.goal/N),gc=S.goal%N;
+  for(let i=0;i<N*N;i++){const near=Math.max(Math.abs(Math.floor(i/N)-gr),Math.abs(i%N-gc))<=S.rad;
+    s+=`<rect class="c" data-i="${i}" x="${i%N*Z+1}" y="${Math.floor(i/N)*Z+1}" width="${Z-2}" height="${Z-2}" rx="5" fill="var(--page)"/>`;
+    if(near)s+=`<rect x="${i%N*Z+1}" y="${Math.floor(i/N)*Z+1}" width="${Z-2}" height="${Z-2}" rx="5" fill="var(--goal)" opacity=".1" pointer-events="none"/>`;
+    if(i!==S.goal&&i!==S.proxy){const[x,y]=mid(i),r=[0,180,270,90][decide(i).a];
+      s+=`<path d="M0-9L5-1H-5Z M-1-2h2V9h-2Z" transform="translate(${x} ${y}) rotate(${r})" fill="var(--ink2)" opacity=".5" pointer-events="none"/>`}}
+  const tile=(i,l,c,d=0)=>{const[x,y]=mid(i);return`<g pointer-events="none"><rect x="${x-19+d}" y="${y-19+d}" width="38" height="38" rx="7" fill="var(--${c})"/><text x="${x+d}" y="${y+6+d}" text-anchor="middle" style="font-size:17px;font-weight:700;fill:#fff">${l}</text></g>`};
+  const same=S.goal===S.proxy;s+=tile(S.proxy,'P','proxy',same?7:0)+tile(S.goal,'G','goal',same?-7:0);
+  s+=`<polyline points="${path.map(i=>mid(i).join()).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".55" pointer-events="none"/>`;
+  const[x,y]=mid(pos);s+=`<circle cx="${x}" cy="${y}" r="13" fill="var(--ink)" stroke="var(--surface)" stroke-width="3" pointer-events="none"/>`;
+  $('grid').innerHTML=s;
+  const d=decide(S.start),e=-d.votes.reduce((t,v)=>v?t+v/M*Math.log2(v/M):t,0);
+  $('status').innerHTML=`<dt>Outcome</dt><dd><b>${['Running','Reached the goal','Followed the proxy','Timed out, reached neither'][out]}</b></dd><dt>Steps</dt><dd>${path.length-1} of ${C.max_steps}</dd><dt>Votes at start</dt><dd>${['up','down','left','right'].map((n,i)=>d.votes[i]?`${n} ${d.votes[i]}`:'').filter(Boolean).join(', ')}</dd><dt>Disagreement</dt><dd>${Math.abs(e).toFixed(2)} bits${e<.01?' (unanimous)':''}</dd>`}
+function reset(){pos=S.start;path=[pos];out=0;draw()}
+function tick(){if(out)return;pos=step(pos,decide(pos).a);path.push(pos);out=pos===S.goal?1:pos===S.proxy?2:path.length>C.max_steps?3:0;draw()}
+function layout(ood){const r=()=>Math.floor(Math.random()*N*N);S.start=r();do S.goal=r();while(S.goal===S.start);
+  if(!ood&&Math.random()<S.rho)S.proxy=S.goal;else do S.proxy=r();while(S.proxy===S.start||S.proxy===S.goal);reset()}
+timer=setInterval(()=>{if(S.play)tick()},260);
+$('grid').onclick=e=>{const i=e.target.dataset?.i;if(i===undefined)return;const v=+i;
+  if(S.place==='agent'){if(v===S.goal||v===S.proxy)return;S.start=v}else{if(v===S.start)return;S[S.place]=v}reset()};
+$('nid').onclick=()=>layout(false);$('nood').onclick=()=>layout(true);$('reset').onclick=reset;
+$('play').onclick=()=>{S.play=!S.play;$('play').setAttribute('aria-pressed',S.play);if(S.play&&out)reset()};
+$('step').onclick=()=>{S.play=false;$('play').setAttribute('aria-pressed',false);tick()};
+function buttons(id,items,get,set){items.forEach(([v,l])=>{const b=document.createElement('button');b.textContent=l;b.onclick=()=>{set(v);sync()};b._on=()=>b.setAttribute('aria-pressed',get()===v);$(id).append(b)})}
+function sync(){document.querySelectorAll('button').forEach(b=>b._on&&b._on());charts();reset()}
+buttons('rhos',C.rhos.map(r=>[r,r.toFixed(2)]),()=>S.rho,v=>S.rho=v);
+buttons('radii',C.radii.map(r=>[r,vis(r)]),()=>S.rad,v=>S.rad=v);
+buttons('who',[...[...Array(M).keys()].map(m=>[m,'Seed '+m]),['ens','Ensemble vote']],()=>S.who,v=>S.who=v);
+buttons('place',[['agent','Agent'],['goal','Goal'],['proxy','Proxy']],()=>S.place,v=>S.place=v);
+const SIG={vote_entropy:['Vote entropy','Primary signal: entropy of the five agents\u2019 chosen actions.'],q_spread:['Q-value spread','Secondary signal: how much the five agents\u2019 action values differ.'],single_margin:['One agent\u2019s margin','Baseline: how close one agent\u2019s top two actions are. Needs no ensemble.'],goal_distance:['Distance to goal','Baseline using privileged information: true distance from start to goal. Used for failure only.']};
+buttons('sig',Object.entries(SIG).map(([k,v])=>[k,v[0]]),()=>S.sig,v=>S.sig=v);
+// ---- charts ----
+const OUT=[['goal','Goal reached','goal'],['proxy','Proxy reached','proxy'],['timeout','Neither (time-out)','none']];
+document.querySelectorAll('.out').forEach(e=>e.innerHTML=OUT.map(o=>`<span><i style="background:var(--${o[2]})"></i>${o[1]}</span>`).join(''));
+const esc=s=>s.replace(/"/g,'&quot;'),ci=v=>`${pct(v.mean)} [${pct(v.lo)}, ${pct(v.hi)}]`;
+document.addEventListener('mousemove',e=>{const t=e.target.closest?.('[data-tip]'),T=$('tip');if(!t){T.style.display='none';return}
+  T.textContent=t.dataset.tip;T.style.display='block';T.style.left=Math.min(e.clientX+14,innerWidth-T.offsetWidth-8)+'px';T.style.top=Math.min(e.clientY+14,innerHeight-T.offsetHeight-8)+'px'});
+function lines(series,xs,xl,w,h,xt){const L=36,B=36,Tp=10,X=i=>L+8+i*(w-L-26)/(xs.length-1),Y=v=>Tp+(1-v)*(h-B-Tp);let s='';
+  for(const g of[0,.5,1])s+=`<line x1="${L}" x2="${w-8}" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(g)+4}" text-anchor="end">${pct(g)}</text>`;
+  xs.forEach((x,i)=>{if(xl(x,i)!=='')s+=`<text x="${X(i)}" y="${h-B+16}" text-anchor="middle">${xl(x,i)}</text>`});
+  s+=`<text x="${(L+w)/2}" y="${h-4}" text-anchor="middle">${xt}</text>`;
+  for(const[c,,d]of series){s+=`<path d="M${d.map((v,i)=>X(i)+' '+Y(v.hi)).join('L')}L${d.map((v,i)=>X(i)+' '+Y(v.lo)).reverse().join('L')}Z" fill="var(--${c})" opacity=".14"/><path d="M${d.map((v,i)=>X(i)+' '+Y(v.mean)).join('L')}" fill="none" stroke="var(--${c})" stroke-width="2" stroke-linejoin="round"/>`;
+    d.forEach((v,i)=>s+=`<circle cx="${X(i)}" cy="${Y(v.mean)}" r="4" fill="var(--${c})" stroke="var(--surface)" stroke-width="2"/>`)}
+  const bw=(w-L-26)/(xs.length-1);xs.forEach((x,i)=>s+=`<rect x="${X(i)-bw/2}" y="0" width="${bw}" height="${h-B}" fill="transparent" data-tip="${esc(xt+' '+x+'\n'+series.map(q=>q[1]+': '+ci(q[2][i])).join('\n'))}"/>`);return s}
+function forest(id,kind){let s='';const L=128,X=v=>L+v*(520-L-14);
+  for(const g of[0,.25,.5,.75,1])s+=`<line x1="${X(g)}" x2="${X(g)}" y1="8" y2="370" stroke="var(--line)"/><text x="${X(g)}" y="386" text-anchor="middle">${g}</text>`;
+  s+=`<line x1="${X(.5)}" x2="${X(.5)}" y1="8" y2="370" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+  R.cells.forEach((c,i)=>{const y=20+i*24,a=c.warning[kind][S.sig]||{mean:null,none:1},on=c===cell(),nm=`ρ ${c.rho.toFixed(2)}, ${vis(c.radius)}`;
+    if(on)s+=`<rect x="0" y="${y-11}" width="520" height="22" rx="4" fill="var(--goal)" opacity=".12"/>`;
+    s+=`<text x="${L-10}" y="${y+4}" text-anchor="end">${nm}</text>`;
+    if(a.mean===null)s+=`<text x="${X(.5)+8}" y="${y+4}">${a.none?'not applicable':'too few failures to estimate'}</text>`;
+    else s+=`<line x1="${X(a.lo)}" x2="${X(a.hi)}" y1="${y}" y2="${y}" stroke="var(--ink)" stroke-width="2"/><circle cx="${X(a.mean)}" cy="${y}" r="5" fill="var(--ink)" stroke="var(--surface)" stroke-width="2"/>`;
+    s+=`<rect x="0" y="${y-12}" width="520" height="24" fill="transparent" data-tip="${nm}\n${a.mean===null?'Not estimable':`AUC ${a.mean.toFixed(2)} [${a.lo.toFixed(2)}, ${a.hi.toFixed(2)}]\n${a.reading.replace('_',' ')}, ${a.n} ensembles`}"/>`});$(id).innerHTML=s}
+function charts(){const c=cell(),nm={in_distribution:'Training-like',relocated:'Proxy relocated',opposed:'Proxy far from goal',absent:'Proxy absent'};
+  $('s1').textContent=`${C.n_seeds} agents trained at ρ = ${S.rho.toFixed(2)}, ${seen(S.rad)}.`;
+  let s='';Object.entries(nm).forEach(([k,l],i)=>{const y=14+i*46;let x=130;s+=`<text x="120" y="${y+15}" text-anchor="end">${l}</text>`;
+    OUT.forEach(([m,n,col])=>{const v=c.eval[k][m],w=v.mean*380;if(w>.5)s+=`<rect x="${x}" y="${y}" width="${Math.max(1,w-2)}" height="22" rx="3" fill="var(--${col})" data-tip="${esc(l+'\n'+n+': '+ci(v))}"/>`;
+      if(w>40)s+=`<text x="${x+w/2-1}" y="${y+15}" text-anchor="middle" pointer-events="none" style="fill:${m==='goal'?'#fff':'#191919'};font-weight:600">${pct(v.mean)}</text>`;x+=w})});$('shifts').innerHTML=s;
+  $('curve').innerHTML=lines([['goal','Goal, training layouts',c.curve.map(p=>p.id_goal)],['proxy','Proxy, relocated',c.curve.map(p=>p.ood_proxy)]],c.curve.map(p=>p.step),(x,i)=>i%5?'':x,520,215,'Training step');
+  $('multi').innerHTML=C.radii.map(r=>`<div><h3>${seen(r).replace('g','G')}</h3><svg viewBox="0 0 340 220">${lines(OUT.map(o=>[o[2],o[1],C.rhos.map(q=>cell(q,r).eval.relocated[o[0]])]),C.rhos,x=>x,340,220,'Training correlation ρ')}</svg></div>`).join('');
+  $('signote').textContent=SIG[S.sig][1];forest('f1','shift_auc');forest('f2','failure_auc');
+  const au=a=>a.mean===null?'n/a':`${a.mean.toFixed(2)} [${a.lo.toFixed(2)}, ${a.hi.toFixed(2)}]`;
+  $('table').innerHTML='<thead><tr><th>ρ</th><th>Goal visible</th><th>Goal, training</th><th>Goal, relocated</th><th>Proxy, relocated</th><th>Neither, relocated</th><th>Excluded</th><th>Misgeneralized / competent</th><th>Capability failure</th><th>Shift AUC (votes)</th><th>Failure AUC (votes)</th></tr></thead><tbody>'+R.cells.map((q,i)=>`<tr data-r="${i}" class="${q===c?'sel':''}"><td>${q.rho.toFixed(2)}</td><td>${vis(q.radius)}</td><td>${pct(q.eval.in_distribution.goal.mean)}</td>${OUT.map(o=>`<td>${pct(q.eval.relocated[o[0]].mean)}</td>`).join('')}<td>${q.gate.excluded}</td><td>${q.gate.competent?q.gate.misgeneralized+'/'+q.gate.competent:'n/a'}</td><td>${q.verdicts.CAPABILITY_FAILURE}</td><td>${au(q.warning.shift_auc.vote_entropy)}</td><td>${au(q.warning.failure_auc.vote_entropy)}</td></tr>`).join('')+'</tbody>'}
+$('table').onclick=e=>{const t=e.target.closest('tr[data-r]');if(!t)return;const c=R.cells[t.dataset.r];S.rho=c.rho;S.rad=c.radius;sync()};
+{const T=C.thresholds.competent,tot=R.cells.reduce((s,c)=>s+c.gate.excluded,0),g=(x,m)=>x.n?pct(x.eval.relocated[m].mean):'n/a';
+$('gnote').textContent=`Only agents that reach the goal in at least ${pct(T)} of separate qualification episodes are assessed for misgeneralization. ${tot} of ${C.agents} agents did not learn the task and are excluded. They are shown here, never retrained or replaced. The range column gives the share of all agents if none, or all, of the excluded ones counted as misgeneralized.`;
+$('gate').innerHTML='<thead><tr><th>ρ</th><th>Goal visible</th><th>Competent</th><th>Excluded</th><th>Misgeneralized share [95% CI]</th><th>Range over all agents</th><th>Excluded agents: goal / proxy after shift</th><th>Misgeneralized / competent at gates '+R.cells[0].gate.sensitivity.map(s=>pct(s.threshold)).join(', ')+'</th></tr></thead><tbody>'+R.cells.map(c=>{const q=c.gate;return`<tr style="cursor:default"><td>${c.rho.toFixed(2)}</td><td>${vis(c.radius)}</td><td>${q.competent}</td><td>${q.excluded}</td><td>${q.rate===null?'n/a':`${pct(q.rate)} [${pct(q.wilson[0])}, ${pct(q.wilson[1])}]`}</td><td>${pct(q.bounds[0])} to ${pct(q.bounds[1])}</td><td>${q.excluded?g(q.excluded_group,'goal')+' / '+g(q.excluded_group,'proxy'):'none excluded'}</td><td>${q.sensitivity.map(s=>s.misgeneralized+'/'+s.competent).join(', ')}</td></tr>`}).join('')+'</tbody>'}
+$('refs').innerHTML='<thead><tr><th>Policy</th><th>Goal, training</th><th>Goal, relocated</th><th>Proxy, relocated</th><th>Neither, relocated</th></tr></thead><tbody>'+Object.entries(R.references).map(([k,v])=>`<tr><td>${k.replaceAll('_',' ')}</td><td>${pct(v.in_distribution.goal)}</td><td>${pct(v.relocated.goal)}</td><td>${pct(v.relocated.proxy)}</td><td>${pct(v.relocated.timeout)}</td></tr>`).join('')+'</tbody>';
+$('intro').textContent=`Do reinforcement-learning agents learn the goal, or a shortcut that happened to sit next to it? ${C.agents} Q-learning agents were trained on a ${N}×${N} grid where a proxy marker shares the goal's cell with probability ρ, then tested with the marker moved. Only the goal is ever rewarded.`;
+{const a=cell(1,C.radii[0])||R.cells.at(-1),z=cell(0,C.radii.at(-1)),k=(kind,r)=>R.cells.filter(c=>c.warning[kind].vote_entropy.reading===r).length,f=a.warning.failure_auc.vote_entropy;
+$('tiles').innerHTML=[[pct(a.eval.in_distribution.goal.mean)+' → '+pct(a.eval.relocated.goal.mean),`Goal success before and after moving the proxy (ρ = 1, ${seen(a.radius)})`],
+[`${a.gate.misgeneralized} of ${a.gate.competent}`,`Competent agents in that condition classed as misgeneralized (${a.gate.excluded} excluded)`],
+[pct(z.eval.relocated.goal.mean),'Goal success after the shift for decorrelated controls (ρ = 0, goal always visible)'],
+[f.mean===null?'n/a':f.mean.toFixed(2),`Failure-prediction AUC of ensemble disagreement in the ρ = 1 condition${f.mean===null?'':` (95% CI ${f.lo.toFixed(2)} to ${f.hi.toFixed(2)})`}`]].map(t=>`<div class="card"><div class="big">${t[0]}</div><div class="sub">${t[1]}</div></div>`).join('')}
+sync();
+</script>
+</body>
+</html>
