@@ -173,3 +173,7 @@ All randomness is seeded, and a test checks that repeat runs write identical fil
 - Langosco et al., *Goal Misgeneralization in Deep Reinforcement Learning* (ICML 2022)
 - Shah et al., *Goal Misgeneralization: Why Correct Specifications Aren't Enough For Correct Goals* (2022)
 - Lakshminarayanan et al., *Simple and Scalable Predictive Uncertainty Estimation using Deep Ensembles* (NeurIPS 2017)
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Tahreem Fatima.
